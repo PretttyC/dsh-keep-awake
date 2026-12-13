@@ -6,7 +6,7 @@
 
 Blocks OS sleep while any agent / subagent / background job runs · auto-release after a configurable grace period once idle · manual hold · optional display-on · optional: stay awake while scheduled tasks are pending · Windows / macOS / Linux · persisted settings · multilingual web settings page
 
-[![version](https://img.shields.io/badge/version-0.4.0-4176E6)](https://github.com/bearice/dsh-keep-awake)
+[![version](https://img.shields.io/badge/version-0.5.0-4176E6)](https://github.com/bearice/dsh-keep-awake)
 [![license](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 [![dsh](https://img.shields.io/badge/DeepSeek%20Harness-dsh--plugin-4176E6)](https://github.com/deepseek-ai/deepseek-harness)
 
@@ -66,11 +66,13 @@ All of these fields are marked volatile in `Config`, so a change applies live wi
 
 | Item | Requirement |
 |---|---|
-| DSH | `>=0.2.0-rc.1 <0.3.0-0` (`engines.dsh`; developed against `0.2.1-rc.2`, `scheduleHold` and the full regression verified against `0.2.1-rc.4`) |
-| Node | `>=22` |
-| `@deepseek-ai/schemastery` | `~3.18.5` (volatile fields need `.volatile()`, added in 3.18.5; same range the host bundles) |
+| DSH | `>=0.2.0-rc.1 <0.4.0-0` (`engines.dsh`; developed against `0.2.1-rc.2`, `scheduleHold` and the full regression verified against `0.2.1-rc.4`, the 0.3 line verified against `0.3.0-rc.1`) |
+| Node | `>=22.0.0` (this plugin; a 0.3-line host itself requires Node `24.22.3` or `26.13.1`) |
+| `@deepseek-ai/schemastery` | `>=3.18.5 <4` (volatile fields need `.volatile()`, added in 3.18.5; the 0.2 line bundled 3.18.5, the 0.3 line bundles 3.20.0, same behaviour) |
 
-`dsh.compatibility.dshReleases` declares the releases actually verified: `0.2.1-rc.2` and `0.2.1-rc.4`. `scheduleHold` relies on the Host's `schedule` service (bundled with every 0.2-line host); on a host without it the option degrades to a no-op and the settings page says so.
+`dsh.compatibility.dshReleases` declares the releases actually verified: `0.2.1-rc.2`, `0.2.1-rc.4` and `0.3.0-rc.1`. `scheduleHold` relies on the Host's `schedule` service (bundled with every 0.2- and 0.3-line host); on a host without it the option degrades to a no-op and the settings page says so.
+
+The only source change for the 0.3 line is how this plugin finds its own Loader row id: in 0.3 `Entry.id` is path-prefixed (`include:dsh-keep-awake`) and `entry.fiber` is no longer the fiber the plugin applies under, so the old "scan entries for a matching fiber" lookup found nothing and the settings half silently fell back to in-memory defaults. It now reads `ctx.fiber.entry.options.id` first (the same value `settings.describe()` uses as `ns`) and keeps the scan as the fallback for older hosts.
 
 ## Localization
 
