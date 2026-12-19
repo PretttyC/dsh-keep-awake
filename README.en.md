@@ -6,7 +6,7 @@
 
 Blocks OS sleep while any agent / subagent / background job runs · auto-release after a configurable grace period once idle · manual hold · optional display-on · optional: stay awake while scheduled tasks are pending · Windows / macOS / Linux · persisted settings · multilingual web settings page
 
-[![version](https://img.shields.io/badge/version-0.5.0-4176E6)](https://github.com/bearice/dsh-keep-awake)
+[![version](https://img.shields.io/badge/version-0.5.1-4176E6)](https://github.com/bearice/dsh-keep-awake)
 [![license](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 [![dsh](https://img.shields.io/badge/DeepSeek%20Harness-dsh--plugin-4176E6)](https://github.com/deepseek-ai/deepseek-harness)
 
@@ -66,13 +66,17 @@ All of these fields are marked volatile in `Config`, so a change applies live wi
 
 | Item | Requirement |
 |---|---|
-| DSH | `>=0.2.0-rc.1 <0.4.0-0` (`engines.dsh`; developed against `0.2.1-rc.2`, `scheduleHold` and the full regression verified against `0.2.1-rc.4`, the 0.3 line verified against `0.3.0-rc.1`) |
+| DSH | `>=0.2.0-rc.1 <0.4.0-0` (`engines.dsh`; developed against `0.2.1-rc.2`, `scheduleHold` and the full regression verified against `0.2.1-rc.4`, the 0.3 line verified against `0.3.0-rc.1` and Desktop `0.3.0-rc.4`) |
 | Node | `>=22.0.0` (this plugin; a 0.3-line host itself requires Node `24.22.3` or `26.13.1`) |
 | `@deepseek-ai/schemastery` | `>=3.18.5 <4` (volatile fields need `.volatile()`, added in 3.18.5; the 0.2 line bundled 3.18.5, the 0.3 line bundles 3.20.0, same behaviour) |
 
-`dsh.compatibility.dshReleases` declares the releases actually verified: `0.2.1-rc.2`, `0.2.1-rc.4` and `0.3.0-rc.1`. `scheduleHold` relies on the Host's `schedule` service (bundled with every 0.2- and 0.3-line host); on a host without it the option degrades to a no-op and the settings page says so.
+`dsh.compatibility.dshReleases` declares the releases actually verified: `0.2.1-rc.2`, `0.2.1-rc.4`, `0.3.0-rc.1` and Desktop `0.3.0-rc.4`. `scheduleHold` relies on the Host's `schedule` service (bundled with every 0.2- and 0.3-line host); on a host without it the option degrades to a no-op and the settings page says so.
 
 The only source change for the 0.3 line is how this plugin finds its own Loader row id: in 0.3 `Entry.id` is path-prefixed (`include:dsh-keep-awake`) and `entry.fiber` is no longer the fiber the plugin applies under, so the old "scan entries for a matching fiber" lookup found nothing and the settings half silently fell back to in-memory defaults. It now reads `ctx.fiber.entry.options.id` first (the same value `settings.describe()` uses as `ns`) and keeps the scan as the fallback for older hosts.
+
+### DSH Desktop same-origin fix (0.5.1)
+
+DSH Desktop 0.3.0-rc.4 serves its UI from the custom `dsh-app://app` scheme and forwards Host requests from the Electron main process. That forwarder strips `Origin`, `Cookie` and `Sec-Fetch-Site` and adds its private `dsh-desktop-session` session cookie, so the old `isSameOriginMutation()` rejected every Desktop settings `PUT /dsh-keep-awake/config` with 403 `Config updates require a same-origin browser request.` 0.5.1 keeps the browser same-origin checks and additionally accepts loopback Host requests carrying that private session cookie (already authenticated by the Host web server before the route handler runs); cross-site origins, cookie-less metadata-free requests and non-loopback hosts are still rejected.
 
 ## Localization
 
@@ -81,7 +85,7 @@ The UI uses the framework `locale` service (this plugin's locale namespace is `k
 ## HTTP routes (loopback)
 
 - `GET /dsh-keep-awake/state` — current state (activity counts, schedule-hold view (`pendingSchedules` / `nextDueAt` / `scheduleService`), helper process, config, plus `revision` and `persistent`)
-- `PUT /dsh-keep-awake/config` — update config, body `{ "section": {...}, "revision": <optional> }`; a stale revision returns `409` with the live state, an unknown key returns `400`
+- `PUT /dsh-keep-awake/config` — update config, body `{ "section": {...}, "revision": <optional> }`; a stale revision returns `409` with the live state, an unknown key returns `400`. Accepts same-origin browser requests and authenticated DSH Desktop forwards
 
 ## Install
 

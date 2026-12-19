@@ -6,7 +6,7 @@
 
 任意 agent / subagent / 后台任务运行时阻止系统休眠 · 全部空闲后按宽限期自动释放 · 手动保持唤醒 · 可选阻止屏幕关闭 · 可选：存在待执行定时任务时保持唤醒 · Windows / macOS / Linux · 设置持久化 · 多语言 Web 设置页
 
-[![version](https://img.shields.io/badge/version-0.5.0-4176E6)](https://github.com/bearice/dsh-keep-awake)
+[![version](https://img.shields.io/badge/version-0.5.1-4176E6)](https://github.com/bearice/dsh-keep-awake)
 [![license](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 [![dsh](https://img.shields.io/badge/DeepSeek%20Harness-dsh--plugin-4176E6)](https://github.com/deepseek-ai/deepseek-harness)
 
@@ -66,13 +66,17 @@
 
 | 项目 | 要求 |
 |---|---|
-| DSH | `>=0.2.0-rc.1 <0.4.0-0`（`engines.dsh`；开发验证于 `0.2.1-rc.2`，`scheduleHold` 及全量回归验证于 `0.2.1-rc.4`，0.3 线验证于 `0.3.0-rc.1`） |
+| DSH | `>=0.2.0-rc.1 <0.4.0-0`（`engines.dsh`；开发验证于 `0.2.1-rc.2`，`scheduleHold` 及全量回归验证于 `0.2.1-rc.4`，0.3 线验证于 `0.3.0-rc.1` 与 Desktop `0.3.0-rc.4`） |
 | Node | `>=22.0.0`（插件自身要求；0.3 线宿主自身要求 Node `24.22.3` 或 `26.13.1`） |
 | `@deepseek-ai/schemastery` | `>=3.18.5 <4`（volatile 字段需要 3.18.5 起的 `.volatile()`；0.2 线宿主捆绑 3.18.5，0.3 线捆绑 3.20.0，行为一致） |
 
-`dsh.compatibility.dshReleases` 声明实际验证过的 `0.2.1-rc.2`、`0.2.1-rc.4` 与 `0.3.0-rc.1`。`scheduleHold` 依赖宿主的 `schedule` 服务（0.2 / 0.3 线均捆绑自带）；宿主没有该服务时选项惰性降级为无操作，设置页会提示。
+`dsh.compatibility.dshReleases` 声明实际验证过的 `0.2.1-rc.2`、`0.2.1-rc.4`、`0.3.0-rc.1` 与 Desktop `0.3.0-rc.4`。`scheduleHold` 依赖宿主的 `schedule` 服务（0.2 / 0.3 线均捆绑自带）；宿主没有该服务时选项惰性降级为无操作，设置页会提示。
 
 0.3 线的唯一源码改动是取"本插件自己的 Loader 行 id"的方式：`Entry.id` 在 0.3 变成带路径前缀的（如 `include:dsh-keep-awake`），且 `entry.fiber` 不再等于插件 apply 时的 `ctx.fiber`，原先"扫 entries 找 fiber 相同者"会取不到行 id、设置页静默退回内存默认值。现在优先读 `ctx.fiber.entry.options.id`（与 `settings.describe()` 的 `ns` 同源），旧宿主仍走扫描回退。
+
+### DSH Desktop 同源校验修复（0.5.1）
+
+DSH Desktop 0.3.0-rc.4 的界面由自定义协议 `dsh-app://app` 提供，发往本机 Host 的请求由 Electron 主进程转发；转发器会删除 `Origin`、`Cookie`、`Sec-Fetch-Site` 并写入私有会话 Cookie `dsh-desktop-session`。旧的 `isSameOriginMutation()` 只认浏览器 fetch 元数据，因此 Desktop 设置页的 `PUT /dsh-keep-awake/config` 一律 403 `Config updates require a same-origin browser request.`。0.5.1 在保留浏览器同源校验的同时，识别带该私有会话 Cookie 的回环 Host 转发（Host web server 已先验证 Cookie）；跨站 Origin、无 Cookie 的无元数据请求与非回环 Host 仍被拒绝。
 
 ## 多语言
 
@@ -81,7 +85,7 @@
 ## HTTP 路由（loopback）
 
 - `GET /dsh-keep-awake/state` — 当前状态（活动计数、定时任务保温视图（`pendingSchedules`/`nextDueAt`/`scheduleService`）、助手进程、配置，含 `revision` 与 `persistent`）
-- `PUT /dsh-keep-awake/config` — 更新配置，body `{ "section": {...}, "revision": <可选> }`；修订号过期返回 `409` 并附最新状态、未知键返回 `400`
+- `PUT /dsh-keep-awake/config` — 更新配置，body `{ "section": {...}, "revision": <可选> }`；修订号过期返回 `409` 并附最新状态、未知键返回 `400`。接受浏览器同源请求与经 Host 认证的 DSH Desktop 转发请求
 
 ## 安装
 
