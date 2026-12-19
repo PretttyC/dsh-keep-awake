@@ -1,103 +1,17 @@
-# dsh-keep-awake
+# dsh-keep-awake (DSH Desktop fix)
 
-<div align="center">
+## Origin
 
-**Keep-awake plugin for the DeepSeek Harness (UI follows the DSH global language)**
+This project is a fork of [bearice/dsh-keep-awake](https://github.com/bearice/dsh-keep-awake), based on upstream `v0.5.0` (commit `bab5e5d`). Its version is bumped to `0.5.1`.
 
-Blocks OS sleep while any agent / subagent / background job runs · auto-release after a configurable grace period once idle · manual hold · optional display-on · optional: stay awake while scheduled tasks are pending · Windows / macOS / Linux · persisted settings · multilingual web settings page
+## What was fixed
 
-[![version](https://img.shields.io/badge/version-0.5.1-4176E6)](https://github.com/bearice/dsh-keep-awake)
-[![license](https://img.shields.io/badge/license-MIT-green)](LICENSE)
-[![dsh](https://img.shields.io/badge/DeepSeek%20Harness-dsh--plugin-4176E6)](https://github.com/deepseek-ai/deepseek-harness)
+Fixed the error when changing any option under Settings → Keep Awake in DSH Desktop `0.3.0-rc.4`:
 
-**English** | [中文](README.md)
-
-</div>
-
-<div align="center">
-
-![Settings page](screenshot.png)
-
-</div>
-
-## Features
-
-| Feature | Where | Details |
-|---|---|---|
-| Live status | Settings → Keep Awake | Status badge (Keeping awake / Grace Ns / Standby / Disabled / Helper error), running agent count, background job count, helper platform + PID |
-| Activity detection | — | Running agents (main agent / subagents / workflow children) + running background jobs (`run_in_background` commands / background subagent tasks) |
-| Grace period | Configurable | Automatically releases keep-awake 15s–5m (default 60s) after everything finishes |
-| Manual hold | Settings page | Force-keep awake regardless of activity; click to release |
-| Keep display on | Optional | By default only system sleep is blocked (display may turn off); opt in to keep the display on too |
-| Scheduled-task hold | Optional, off by default | While enabled and any scheduled task is pending (status `active`), the wake lock is held so due tasks always fire; released through the grace period once tasks are cleared |
-| Localization | Global | Follows the DSH global language (zh/en); auto-detects the browser/system language when unset; switches instantly (including the sidebar label) |
-
-## How it works
-
-Polls every 5 seconds, with instant re-scan on events (`agent/status`, `subagent/start|end`, job set changes):
-
-- **Running agents**: agents with `status === 'running'` in `agents.list()` (covers the main agent, subagents, and workflow children)
-- **Background jobs**: `running`/`stopping` jobs from `jobs.list()` (unowned) plus `jobs.list(sessionId)` for every live session (covers `run_in_background` commands and background subagent tasks); job events come from `jobs.events.subscribe({ owners: 'all' }, ...)`
-- **Scheduled tasks (optional, off by default)**: with `scheduleHold` enabled, each rescan reads the Host `schedule` service's `catalog()` and counts tasks with `status === 'active'`; any pending task keeps the lock held. `schedule/changed` fires on the schedule service's own context and cordis events only bubble upward, so this plugin cannot subscribe — detection rides the 5 s poll: a newly created task arms the hold within one poll, deletions/pauses release through the grace period within one poll
-
-When activity is detected, a platform helper process is started via the `subprocess` service (tree-level termination — the sleep flags release as soon as the process exits):
-
-| Platform | Mechanism |
-|---|---|
-| Windows | PowerShell `SetThreadExecutionState(ES_CONTINUOUS \| ES_SYSTEM_REQUIRED)` (adds `ES_DISPLAY_REQUIRED` when "keep display on" is enabled) |
-| macOS | `caffeinate [-d] -i -s` |
-| Linux | `systemd-inhibit --what=idle --mode=block sleep 1e8` |
-
-## Settings
-
-Changes made on the settings page are written through DSH's `settings` service into the profile's plugin patch (this plugin's own Loader row) and survive a restart:
-
-| Key | Default | Description |
-|---|---|---|
-| `enabled` | `true` | Master switch |
-| `graceMs` | `60000` | Grace period after all activity ends (15s–5m) |
-| `preventDisplaySleep` | `false` | Also keep the display on |
-| `manualHold` | `false` | Manual hold |
-| `scheduleHold` | `false` | Stay awake while scheduled tasks are pending. When enabled the settings page shows the pending count and the next due time; on a host without the `schedule` service the option is inert and the page says so |
-
-All of these fields are marked volatile in `Config`, so a change applies live without remounting the plugin. Every write carries a revision for optimistic concurrency: if two settings pages write at once, the later one gets a 409 and reloads the live values. On a host without a `settings` service (older DSH) the page still works, but changes last only until DSH restarts and the UI says so.
-
-## Compatibility
-
-| Item | Requirement |
-|---|---|
-| DSH | `>=0.2.0-rc.1 <0.4.0-0` (`engines.dsh`; developed against `0.2.1-rc.2`, `scheduleHold` and the full regression verified against `0.2.1-rc.4`, the 0.3 line verified against `0.3.0-rc.1` and Desktop `0.3.0-rc.4`) |
-| Node | `>=22.0.0` (this plugin; a 0.3-line host itself requires Node `24.22.3` or `26.13.1`) |
-| `@deepseek-ai/schemastery` | `>=3.18.5 <4` (volatile fields need `.volatile()`, added in 3.18.5; the 0.2 line bundled 3.18.5, the 0.3 line bundles 3.20.0, same behaviour) |
-
-`dsh.compatibility.dshReleases` declares the releases actually verified: `0.2.1-rc.2`, `0.2.1-rc.4`, `0.3.0-rc.1` and Desktop `0.3.0-rc.4`. `scheduleHold` relies on the Host's `schedule` service (bundled with every 0.2- and 0.3-line host); on a host without it the option degrades to a no-op and the settings page says so.
-
-The only source change for the 0.3 line is how this plugin finds its own Loader row id: in 0.3 `Entry.id` is path-prefixed (`include:dsh-keep-awake`) and `entry.fiber` is no longer the fiber the plugin applies under, so the old "scan entries for a matching fiber" lookup found nothing and the settings half silently fell back to in-memory defaults. It now reads `ctx.fiber.entry.options.id` first (the same value `settings.describe()` uses as `ns`) and keeps the scan as the fallback for older hosts.
-
-### DSH Desktop same-origin fix (0.5.1)
-
-DSH Desktop 0.3.0-rc.4 serves its UI from the custom `dsh-app://app` scheme and forwards Host requests from the Electron main process. That forwarder strips `Origin`, `Cookie` and `Sec-Fetch-Site` and adds its private `dsh-desktop-session` session cookie, so the old `isSameOriginMutation()` rejected every Desktop settings `PUT /dsh-keep-awake/config` with 403 `Config updates require a same-origin browser request.` 0.5.1 keeps the browser same-origin checks and additionally accepts loopback Host requests carrying that private session cookie (already authenticated by the Host web server before the route handler runs); cross-site origins, cookie-less metadata-free requests and non-loopback hosts are still rejected.
-
-## Localization
-
-The UI uses the framework `locale` service (this plugin's locale namespace is `keep-awake`, zh/en dictionaries): when no language is explicitly set, the browser/system language is used; switching in DSH's language settings takes effect instantly (both the settings page body and the sidebar label follow).
-
-## HTTP routes (loopback)
-
-- `GET /dsh-keep-awake/state` — current state (activity counts, schedule-hold view (`pendingSchedules` / `nextDueAt` / `scheduleService`), helper process, config, plus `revision` and `persistent`)
-- `PUT /dsh-keep-awake/config` — update config, body `{ "section": {...}, "revision": <optional> }`; a stale revision returns `409` with the live state, an unknown key returns `400`. Accepts same-origin browser requests and authenticated DSH Desktop forwards
-
-## Install
-
-```sh
-# Inside the profile directory (e.g. ~/.dsh/profiles/web)
-pnpm add "dsh-keep-awake@<source>"   # npm / github:bearice/dsh-keep-awake / link:<local path>
-# and add "dsh-keep-awake" to dsh.profile.bundles in package.json
-pnpm install
-# restart the profile
+```text
+Config updates require a same-origin browser request.
 ```
 
-## Development
+Cause: DSH Desktop serves its UI from the `dsh-app://app` scheme and forwards requests to the local Host from the Electron main process. The forwarder removes `Origin`, `Cookie` and `Sec-Fetch-Site` and supplies its private `dsh-desktop-session` cookie instead. The plugin's original same-origin check only understood browser fetch metadata, so it rejected the Desktop settings save (`PUT /dsh-keep-awake/config`) with 403 as if it were a cross-site request.
 
-- For local development, mount the package into the profile via `link:` (see Install above) and use `node --check lib/*.js` for syntax checks
-- Layout: `lib/index.js` (Host), `lib/client.js` (web settings page), `cordis.patch.yml` (mount line)
+Fix: while keeping the existing browser same-origin checks, the plugin now also accepts loopback Host requests carrying that private desktop session cookie (already authenticated by the Host web server). Cross-site origins, cookie-less requests without fetch metadata, and non-loopback Host requests are still rejected.
